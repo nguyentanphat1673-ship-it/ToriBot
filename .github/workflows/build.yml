@@ -1,0 +1,87 @@
+name: Build Tori-Bot 3D Model
+
+on:
+  workflow_dispatch:
+    inputs:
+      texture_resolution:
+        description: "PBR Texture Resolution (2048 or 4096)"
+        required: false
+        default: "2048"
+        type: choice
+        options:
+          - "2048"
+          - "4096"
+      render_resolution:
+        description: "Studio Render Resolution (1024, 2048, or 4096)"
+        required: false
+        default: "2048"
+        type: choice
+        options:
+          - "1024"
+          - "2048"
+          - "4096"
+      render_samples:
+        description: "Cycles Render Samples"
+        required: false
+        default: "64"
+        type: choice
+        options:
+          - "32"
+          - "64"
+          - "128"
+  push:
+    branches:
+      - main
+
+jobs:
+  build-toribot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system libraries for headless Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libx11-6 libxxf86vm1 libxfixes3 libxi6 libxkbcommon0 \
+            libsm6 libice6 libxrender1 libgl1 libglu1-mesa \
+            libegl1 libfontconfig1 libgomp1 xz-utils zip curl
+
+      - name: Download & install official Blender 4.2.3 LTS
+        run: |
+          BLENDER_VER="4.2.3"
+          BLENDER_TAR="blender-${BLENDER_VER}-linux-x64.tar.xz"
+          curl -fsSL "https://download.blender.org/release/Blender4.2/${BLENDER_TAR}" -o "/tmp/${BLENDER_TAR}"
+          mkdir -p "$HOME/blender"
+          tar -xf "/tmp/${BLENDER_TAR}" -C "$HOME/blender" --strip-components=1
+          rm -f "/tmp/${BLENDER_TAR}"
+          "$HOME/blender/blender" --version
+
+      - name: Run Tori-Bot procedural build & Cycles render pipeline
+        env:
+          TORIBOT_OUT_DIR: "${{ github.workspace }}/build_output"
+          TORIBOT_TEXTURE_RES: "${{ inputs.texture_resolution || '2048' }}"
+          TORIBOT_RENDER_RES: "${{ inputs.render_resolution || '2048' }}"
+          TORIBOT_RENDER_SAMPLES: "${{ inputs.render_samples || '64' }}"
+        run: |
+          "$HOME/blender/blender" --background --python "${{ github.workspace }}/build.py"
+
+      - name: Package deliverables into ZIP archive
+        run: |
+          mkdir -p "${{ github.workspace }}/build_output/Source/modules"
+          cp "${{ github.workspace }}/build.py" "${{ github.workspace }}/build_output/Source/"
+          cp "${{ github.workspace }}/modules/"*.py "${{ github.workspace }}/build_output/Source/modules/"
+          cp "${{ github.workspace }}/README.md" "${{ github.workspace }}/build_output/Source/"
+          cd "${{ github.workspace }}/build_output"
+          zip -r "${{ github.workspace }}/ToriBot_Deliverable.zip" .
+          ls -lh "${{ github.workspace }}/ToriBot_Deliverable.zip"
+
+      - name: Upload Tori-Bot ZIP Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ToriBot_Deliverable
+          path: "${{ github.workspace }}/ToriBot_Deliverable.zip"
+          retention-days: 30
